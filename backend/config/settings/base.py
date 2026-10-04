@@ -20,6 +20,7 @@ INSTALLED_APPS = [
 
     # Local Apps
     'apps.accounts',
+    'apps.locations',
 
     # Third-Party
     'rest_framework',
