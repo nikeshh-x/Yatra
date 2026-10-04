@@ -23,6 +23,7 @@ INSTALLED_APPS = [
 
     # Third-Party
     'rest_framework',
+    'drf_spectacular',
 ]
 
 MIDDLEWARE = [
@@ -113,8 +114,9 @@ REST_FRAMEWORK = {
         "rest_framework.parsers.MultiPartParser",   # for file uploads later
         "rest_framework.parsers.FormParser",
     ),
-    # "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
-    # "PAGE_SIZE": 20, 
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 20, 
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
 from datetime import timedelta
@@ -128,4 +130,14 @@ SIMPLE_JWT = {
     # "AUTH_HEADER_TYPES": ("Bearer",),
     # "USER_ID_FIELD": "id",
     # "USER_ID_CLAIM": "user_id",
+}
+
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'Yatra API',
+    'DESCRIPTION': 'Multi-vendor tourism booking platform for Nepal.',
+    'VERSION': '1.0.0',
+    "SERVE_INCLUDE_SCHEMA": False,   # hide /api/schema/ from the docs itself
+    "COMPONENT_SPLIT_REQUEST": True, # cleaner request vs response schemas
+    "SORT_OPERATIONS": False,
+    "SCHEMA_PATH_PREFIX": "/api/v1",
 }
