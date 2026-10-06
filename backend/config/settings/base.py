@@ -142,3 +142,23 @@ SPECTACULAR_SETTINGS = {
     "SORT_OPERATIONS": False,
     "SCHEMA_PATH_PREFIX": "/api/v1",
 }
+
+# import sentry_sdk
+
+# sentry_sdk.init(
+#     dsn="https://857139c2c3a3c4d407ba0731999e5ab2@o4512202455842816.ingest.de.sentry.io/4512207882551376",
+#     # Add data like request headers and IP for users,
+#     # see https://docs.sentry.io/platforms/python/data-management/data-collected/ for more info
+#     send_default_pii=True,
+#     # Enable sending logs to Sentry
+#     enable_logs=True,
+#     # Set traces_sample_rate to 1.0 to capture 100%
+#     # of transactions for tracing.
+#     traces_sample_rate=1.0,
+#     # Set profile_session_sample_rate to 1.0 to profile 100%
+#     # of profile sessions.
+#     profile_session_sample_rate=1.0,
+#     # Set profile_lifecycle to "trace" to automatically
+#     # run the profiler on when there is an active transaction
+#     profile_lifecycle="trace",
+# )
