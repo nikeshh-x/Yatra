@@ -78,6 +78,7 @@ class TourismZoneListView(generics.ListAPIView):
 class TourismZoneDetailView(generics.RetrieveAPIView):
     serializer_class = TourismZoneSerializer
     permission_classes = [permissions.AllowAny]
+    lookup_field = 'id'
 
     def get_queryset(self):
         return TourismZone.objects.filter(is_active=True).select_related(
