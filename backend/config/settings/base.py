@@ -21,6 +21,8 @@ INSTALLED_APPS = [
     # Local Apps
     "apps.accounts",
     "apps.locations",
+    "apps.vendors",
+    
     # Third-Party
     "rest_framework",
     "drf_spectacular",
