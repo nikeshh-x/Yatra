@@ -19,7 +19,7 @@ class VerificationDocumentInline(admin.TabularInline):
 @admin.action(description="Approve selected vendors")
 def approve_vendors(modeladmin, request, queryset):
     queryset.update(
-        verifcation_status=VerificationStatus.APPROVED,
+        verification_status=VerificationStatus.APPROVED,
         verified_by=request.user,
         verified_at=timezone.now(),
         rejection_reason="",
@@ -29,7 +29,7 @@ def approve_vendors(modeladmin, request, queryset):
 @admin.action(description="Reject selected vendors")
 def reject_vendors(modeladmin, request, queryset):
     queryset.update(
-        verifcation_status=VerificationStatus.REJECTED,
+        verification_status=VerificationStatus.REJECTED,
         verified_by=request.user,
         verified_at=timezone.now(),
     )
@@ -38,7 +38,7 @@ def reject_vendors(modeladmin, request, queryset):
 @admin.action(description="Suspend selected vendors")
 def suspend_vendors(modeladmin, request, queryset):
     queryset.update(
-        verifcation_status=VerificationStatus.SUSPENDED,
+        verification_status=VerificationStatus.SUSPENDED,
         verified_by=request.user,
         verified_at=timezone.now(),
     )
