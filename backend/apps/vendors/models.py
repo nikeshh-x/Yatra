@@ -2,6 +2,8 @@ from django.db import models
 from apps.accounts.models import User, UserRole
 from apps.locations.models import District
 import uuid
+from django.core.validators import MinValueValidator, MaxValueValidator
+
 
 class VendorType(models.TextChoices):
     HOTEL = "HOTEL", "Hotel"
@@ -36,7 +38,7 @@ class DocumentStatus(models.TextChoices):
 class VendorProfile(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField(
-        User, on_delete=models.CASCADE, related_name="vendor_profile"
+        User, on_delete=models.CASCADE,limit_choices_to={'role': UserRole.VENDOR}, related_name="vendor_profile"
     )
     business_name = models.CharField(max_length=255)
     vendor_type = models.CharField(
@@ -62,12 +64,16 @@ class VendorProfile(models.Model):
     )
     rejection_reason = models.TextField(blank=True)
     commission_rate = models.DecimalField(
-        max_digits=10, decimal_places=2, null=True, blank=True
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
     )
     verified_by = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
-        limit_choices_to=UserRole.ADMIN,
+        limit_choices_to={'role': UserRole.ADMIN},
         null=True,
         blank=True,
         related_name="verified_vendors",
@@ -93,6 +99,7 @@ class VendorProfile(models.Model):
     def can_create_packages(self):
         return self.verification_status == VerificationStatus.APPROVED
 
+
 def vendor_doc_upload_path(instance, filename):
     """
     Store uploaded docs under media/vendor_docs/<vendor_id>/<filename>.
@@ -100,14 +107,13 @@ def vendor_doc_upload_path(instance, filename):
     """
     return f"vendor_docs/{instance.vendor_id}/{filename}"
 
+
 class VerificationDocument(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     vendor = models.ForeignKey(
         VendorProfile, on_delete=models.CASCADE, related_name="documents"
     )
-    doc_type = models.CharField(
-        max_length=25, choices=DocumentType.choices
-    )
+    doc_type = models.CharField(max_length=25, choices=DocumentType.choices)
     file = models.FileField(upload_to=vendor_doc_upload_path)
     status = models.CharField(
         max_length=20, choices=DocumentStatus.choices, default=DocumentStatus.PENDING
@@ -117,7 +123,7 @@ class VerificationDocument(models.Model):
     reviewed_by = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
-        limit_choices_to=UserRole.ADMIN,
+        limit_choices_to={'role': UserRole.ADMIN},
         null=True,
         blank=True,
         related_name="reviewed_documents",
@@ -125,10 +131,10 @@ class VerificationDocument(models.Model):
     reviewed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        db_table = 'vendor_documents'
-        ordering = ['-uploaded_at']
-        verbose_name = 'Verification Document'
-        verbose_name_plural = 'Verification Documents'
+        db_table = "vendor_documents"
+        ordering = ["-uploaded_at"]
+        verbose_name = "Verification Document"
+        verbose_name_plural = "Verification Documents"
 
     def __str__(self):
-        return f"{self.vendor.business_name}"
+        return f"{self.vendor.business_name} — {self.get_doc_type_display()}"
