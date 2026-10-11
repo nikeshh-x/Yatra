@@ -79,8 +79,7 @@ class VendorProfileSerializer(serializers.ModelSerializer):
     def get_document_count(self, obj):
         return obj.documents.count()
 
-
-class VenforProfileCreateSerializer(serializers.ModelSerializer):
+class VendorProfileCreateSerializer(serializers.ModelSerializer):
     district = serializers.PrimaryKeyRelatedField(
         queryset=District.objects.filter(is_active=True),
         required=False,
