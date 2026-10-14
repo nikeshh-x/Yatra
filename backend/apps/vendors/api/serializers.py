@@ -11,6 +11,10 @@ from apps.locations.api.serializers import DistrictSlimSerializer
 
 User = get_user_model()
 
+# For file upload
+MAX_DOC_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
+ALLOWED_DOC_EXTENSIONS = {"pdf", "jpg", "jpeg", "png"}
+
 
 # Compact vendor summary used inside other apps responses.
 class VendorSlimSerializer(serializers.ModelSerializer):
@@ -78,6 +82,7 @@ class VendorProfileSerializer(serializers.ModelSerializer):
 
     def get_document_count(self, obj):
         return obj.documents.count()
+
 
 class VendorProfileCreateSerializer(serializers.ModelSerializer):
     district = serializers.PrimaryKeyRelatedField(
@@ -234,9 +239,23 @@ class VerificationDocumentSerializer(serializers.ModelSerializer):
             return None
         request = self.context.get("request")
         url = obj.file.url
-        return request.build_absolute_url(url) if request else url
+        return request.build_absolute_uri(url) if request else url
 
     def validate_doc_type(self, value):
         if value not in DocumentType.values:
             raise serializers.ValidationError("Invalid document type.")
+        return value
+
+    def validate_file(self, value):
+        if value.size > MAX_DOC_SIZE_BYTES:
+            raise serializers.ValidationError(
+                f"File too large. Maximum is " f"{MAX_DOC_SIZE_BYTES // (1024*1024)} MB."
+            )
+        name = value.name.lower()
+        ext = name.rsplit(".", 1)[-1] if "." in name else ""
+        if ext not in ALLOWED_DOC_EXTENSIONS:
+            raise serializers.ValidationError(
+                f"Unsupported file type '.{ext}'."
+                f"Allowed: {', '.join(sorted(ALLOWED_DOC_EXTENSIONS))}."
+            )
         return value
