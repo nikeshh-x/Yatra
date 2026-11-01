@@ -22,6 +22,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.locations",
     "apps.vendors",
+    "apps.packages",
     
     # Third-Party
     "rest_framework",
