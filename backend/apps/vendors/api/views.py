@@ -1,15 +1,20 @@
-from rest_framework import generics, permissions, status
+from django.utils import timezone
+from rest_framework import generics, permissions, status, filters
 from rest_framework.response import Response
-from common.permissions import IsVendor
+from common.permissions import IsVendor, IsAdmin
 from apps.vendors.models import VendorProfile, VerificationDocument, VerificationStatus
 from .serializers import (
     VendorProfileCreateSerializer,
     VendorProfileSerializer,
     VendorProfileUpdateSerializer,
     VerificationDocumentSerializer,
+    VendorAdminSerializer,
+    VendorRejectSerializer,
+    VendorSuspendSerializer,
 )
 
 from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.views import APIView
 
 
 class VendorMeView(generics.GenericAPIView):
@@ -92,7 +97,8 @@ class VendorDocumentListCreateView(generics.ListCreateAPIView):
         profile = self._get_profile_or_none()
         if not profile:
             return Response(
-                {"detail": "Create your vendor profile before uploading document."},status=status.HTTP_200_OK
+                {"detail": "Create your vendor profile before uploading document."},
+                status=status.HTTP_200_OK,
             )
         if profile.verification_status == VerificationStatus.SUSPENDED:
             return Response(
@@ -126,3 +132,116 @@ class VendorDocumentDetailView(generics.RetrieveDestroyAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return super().destroy(request, *args, **kwargs)
+
+
+class AdminVendorListView(generics.ListAPIView):
+    serializer_class = VendorAdminSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAdmin]
+    filter_backends = [filters.SearchFilter]
+    search_fields = (
+        "business_name",
+        "license_number",
+        "pan_number",
+        "user__email",
+        "user__phone_number",
+    )
+
+    def get_queryset(self):
+        qs = (
+            VendorProfile.objects.select_related(
+                "user", "district__province", "verified_by"
+            )
+            .prefetch_related("documents")
+            .order_by("-created_at")
+        )
+        status_param = self.request.query_params.get("status")
+        if status_param:
+            qs = qs.filter(verification_status=status_param.upper())
+
+        type_param = self.request.query_params.get("vendor_type")
+        if type_param:
+            qs = qs.filter(vendor_type=type_param.upper())
+
+        district_param = self.request.query_params.get("district")
+        if district_param and district_param.isdigit():
+            qs = qs.filter(distrist_id=int(district_param))
+
+        return qs
+
+
+class AdminVendorDetailView(generics.RetrieveAPIView):
+    serializer_class = VendorAdminSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAdmin]
+
+    def get_queryset(self):
+        return VendorProfile.objects.select_related(
+            "user", "district", "district__province", "verified_by"
+        ).prefetch_related("documents")
+
+
+class _AdminVendorActionBase(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsAdmin]
+    new_status = None
+    requires_reason = False
+
+    def post(self, request, pk):
+        try:
+            vendor = VendorProfile.objects.get(pk=pk)
+        except VendorProfile.DoesNotExist:
+            return Response(
+                {"detail": "Vendor not found"}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        reason = ""
+        if self.requires_reason:
+            serializer = self._get_reason_serializer(data=request.data)
+            serializer.is_valid(raise_excepation=True)
+            reason = serializer.validated_data["reason"]
+
+        vendor.verification_status = self.new_status
+        vendor.verified_by = request.user
+        vendor.verified_at = timezone.now()
+        vendor.rejection_reason = reason if self.requires_reason else ""
+
+        vendor.save(
+            update_fields=[
+                "verification_status",
+                "verified_by",
+                "verified_at",
+                "rejection_reason",
+                "updated_at",
+            ]
+        )
+        return Response(
+            VendorAdminSerializer(vendor, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+    def _get_reason_serializer(self, *args, **kwargs):
+        raise NotImplementedError
+
+class AdminVendorApproveView(_AdminVendorActionBase):
+    """POST /api/v1/admin/vendors/{id}/approve/"""
+
+    new_status = "APPROVED"
+    requires_reason = False
+
+
+class AdminVendorRejectView(_AdminVendorActionBase):
+    """POST /api/v1/admin/vendors/{id}/reject/  body: {reason}"""
+
+    new_status = "REJECTED"
+    requires_reason = True
+
+    def _get_reason_serializer(self, *args, **kwargs):
+        return VendorRejectSerializer(*args, **kwargs)
+
+
+class AdminVendorSuspendView(_AdminVendorActionBase):
+    """POST /api/v1/admin/vendors/{id}/suspend/  body: {reason}"""
+
+    new_status = "SUSPENDED"
+    requires_reason = True
+
+    def _get_reason_serializer(self, *args, **kwargs):
+        return VendorSuspendSerializer(*args, **kwargs)

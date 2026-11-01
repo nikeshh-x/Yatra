@@ -173,7 +173,7 @@ class VendorAdminSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "user",
-            "business_type",
+            # "business_type", Error aai rha xa...
             "vendor_type",
             "license_number",
             "pan_number",
@@ -249,7 +249,8 @@ class VerificationDocumentSerializer(serializers.ModelSerializer):
     def validate_file(self, value):
         if value.size > MAX_DOC_SIZE_BYTES:
             raise serializers.ValidationError(
-                f"File too large. Maximum is " f"{MAX_DOC_SIZE_BYTES // (1024*1024)} MB."
+                f"File too large. Maximum is "
+                f"{MAX_DOC_SIZE_BYTES // (1024*1024)} MB."
             )
         name = value.name.lower()
         ext = name.rsplit(".", 1)[-1] if "." in name else ""
@@ -259,3 +260,11 @@ class VerificationDocumentSerializer(serializers.ModelSerializer):
                 f"Allowed: {', '.join(sorted(ALLOWED_DOC_EXTENSIONS))}."
             )
         return value
+
+
+class VendorRejectSerializer(serializers.Serializer):
+    reason = serializers.CharField(required=True, allow_blank=False, max_length=1000)
+
+class VendorSuspendSerializer(serializers.Serializer):
+    reason = serializers.CharField(required=True, allow_blank=False, max_length=1000)
+

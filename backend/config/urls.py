@@ -11,12 +11,15 @@ from drf_spectacular.views import (
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-
     # API
     path("api/auth/", include("apps.accounts.api.urls")),
     path("api/locations/", include("apps.locations.api.urls")),
     path("api/vendors/", include("apps.vendors.api.urls")),
-
+    # Admin Only
+    path(
+        "api/admin/vendors/",
+        include("apps.vendors.api.admin_urls"),
+    ),
     # Swagger Documentation
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
