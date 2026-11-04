@@ -29,7 +29,7 @@ class Package(models.Model):
         VendorProfile, on_delete=models.CASCADE, related_name="packages"
     )
     title = models.CharField(max_length=200)
-    slug = models.SlugField(max_length=220, unique=True, db_index=True)
+    slug = models.SlugField(max_length=220, unique=True, blank=True)
     category = models.CharField(
         max_length=20, choices=PackageCategory.choices, default=PackageCategory.TOUR
     )
@@ -49,7 +49,7 @@ class Package(models.Model):
     )
     duration_days = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     max_people = models.PositiveIntegerField(validators=[MinValueValidator(1)])
-    is_active = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
