@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/auth/", include("apps.accounts.api.urls")),
     path("api/locations/", include("apps.locations.api.urls")),
     path("api/vendors/", include("apps.vendors.api.urls")),
+    path("api/packages/", include("apps.packages.api.urls")),
     # Admin Only
     path(
         "api/admin/vendors/",

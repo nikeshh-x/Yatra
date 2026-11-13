@@ -22,7 +22,7 @@ class VendorSlimSerializer(serializers.ModelSerializer):
         model = VendorProfile
         fields = [
             "id",
-            "business_type",
+            "business_name",
             "vendor_type",
             "verification_status",
         ]
