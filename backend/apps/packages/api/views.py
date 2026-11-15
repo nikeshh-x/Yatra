@@ -4,12 +4,13 @@ from rest_framework.response import Response
 
 from common.permissions import IsVendor
 
-from apps.packages.models import Package
+from apps.packages.models import Package, PackageImage
 from apps.packages.api.serializers import (
     PackageDetailSerializer,
     PackageListSerializer,
     PackageCreateSerializer,
     PackageUpdateSerializer,
+    PackageImageSerializer,
 )
 
 
@@ -164,6 +165,81 @@ class VendorPackageDetailView(generics.RetrieveUpdateDestroyAPIView):
         if _get_approved_vendor(request) is None:
             return Response(
                 {"detail": "Only APPROVED vendors can delete packages."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().destroy(request, *args, **kwargs)
+
+
+def _get_own_package(request, slug):
+    profile = _get_vendor_profile_or_none(request)
+    if not profile:
+        return None
+    return Package.objects.filter(vendor=profile, slug=slug).first()
+
+
+class VendorPackageImageListCreateView(generics.ListCreateAPIView):
+    serializer_class = PackageImageSerializer
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def _package(self):
+        return _get_own_package(self.request, self.kwargs["slug"])
+
+    def get_queryset(self):
+        pkg = self._package()
+        if pkg is None:
+            return PackageImage.objects.none()
+        return pkg.images.order_by("-is_primary", "-uploaded_at")
+
+    def create(self, request, *args, **kwargs):
+        pkg = self._package()
+        if pkg is None:
+            return Response(
+                {"detail": "Package not found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if _get_approved_vendor(request) is None:
+            return Response(
+                {"detail": "Only APPROVED vendors can upload package images."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().create(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        pkg = self._package()
+        serializer.save(package=pkg)
+
+
+class VendorPackageImageDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = PackageImageSerializer
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+    lookup_field = "id"
+
+    def get_queryset(self):
+        pkg = _get_own_package(self.request, self.kwargs["slug"])
+        if pkg is None:
+            return PackageImage.objects.none()
+        return pkg.images.all()
+
+    def update(self, request, *args, **kwargs):
+        if _get_approved_vendor(request) is None:
+            return Response(
+                {"detail": "Only APPROVED vendors can modify package images."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        allowed = {"is_primary"}
+        if not set(request.data.keys()).issubset(allowed):
+            return Response(
+                {"detail": f"Only {sorted(allowed)} can be updated."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if _get_approved_vendor(request) is None:
+            return Response(
+                {"detail": "Only APPROVED vendors can delete package images."},
                 status=status.HTTP_403_FORBIDDEN,
             )
         return super().destroy(request, *args, **kwargs)
