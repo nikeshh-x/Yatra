@@ -1,7 +1,16 @@
-from rest_framework import filters, generics, permissions
+from rest_framework import filters, generics, permissions, status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+
+from common.permissions import IsVendor
 
 from apps.packages.models import Package
-from apps.packages.api.serializers import PackageDetailSerializer, PackageListSerializer
+from apps.packages.api.serializers import (
+    PackageDetailSerializer,
+    PackageListSerializer,
+    PackageCreateSerializer,
+    PackageUpdateSerializer,
+)
 
 
 # base queryset for pubic access
@@ -35,32 +44,126 @@ class PackageListView(generics.ListAPIView):
         if vendor:
             qs = qs.filter(vendor_id=vendor)
 
-        min_price = params.get('min_price')
+        min_price = params.get("min_price")
         if min_price:
             try:
                 qs = qs.filter(price__gte=min_price)
             except (ValueError, TypeError):
                 pass
 
-        max_price = params.get('max_price')
+        max_price = params.get("max_price")
         if max_price:
             try:
                 qs = qs.filter(price__lte=max_price)
             except (ValueError, TypeError):
                 pass
 
-        duration_max = params.get('duration_max')
+        duration_max = params.get("duration_max")
         if duration_max and duration_max.isdigit():
             qs = qs.filter(duration_days__lte=int(duration_max))
 
-        return qs.order_by('-created_at')
+        return qs.order_by("-created_at")
 
 
 class PackageDetailView(generics.RetrieveAPIView):
     serializer_class = PackageDetailSerializer
     permission_classes = [permissions.AllowAny]
-    lookup_field = 'slug'
+    lookup_field = "slug"
 
     def get_queryset(self):
         return _public_package_queryset()
 
+
+# helpers for vendor-owned views
+def _get_approved_vendor(request):
+    profile = getattr(request.user, "vendor_profile", None)
+    if profile is None:
+        return None
+    if profile.verification_status != "APPROVED":
+        return None
+    return profile
+
+
+def _get_vendor_profile_or_none(request):
+    return getattr(request.user, "vendor_profile", None)
+
+
+# Vendor own package
+class VendorPackageListCreateView(generics.ListCreateAPIView):
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    filter_backends = [filters.SearchFilter]
+    search_fields = ("title", "description")
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return PackageCreateSerializer
+        return PackageDetailSerializer
+
+    def get_queryset(self):
+        profile = _get_vendor_profile_or_none(self.request)
+        if not profile:
+            return Package.objects.none()
+        return (
+            Package.objects.filter(vendor=profile)
+            .select_related("vendor", "zone")
+            .prefetch_related("images")
+            .order_by("-created_at")
+        )
+
+    def create(self, request, *args, **kwargs):
+        profile = _get_approved_vendor(request)
+        if profile is None:
+            return Response(
+                {
+                    "detail": "Your vendor profile must be APPROVED before creating packages"
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        serializer = PackageCreateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        package = serializer.save()
+        return Response(
+            PackageDetailSerializer(package, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class VendorPackageDetailView(generics.RetrieveUpdateDestroyAPIView):
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
+    lookup_field = "slug"
+
+    def get_serializer_class(self):
+        if self.request.method in ("PUT", "PATCH"):
+            return PackageUpdateSerializer
+        return PackageDetailSerializer
+
+    def get_queryset(self):
+        profile = _get_vendor_profile_or_none(self.request)
+        if not profile:
+            return Package.objects.none()
+        return (
+            Package.objects.filter(vendor=profile)
+            .select_related("vendor", "zone")
+            .prefetch_related("images")
+        )
+
+    def update(self, request, *args, **kwargs):
+        if _get_approved_vendor(request) is None:
+            return Response(
+                {"detail": "Only APPROVED vendors can modify packages."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if _get_approved_vendor(request) is None:
+            return Response(
+                {"detail": "Only APPROVED vendors can delete packages."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return super().destroy(request, *args, **kwargs)

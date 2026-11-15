@@ -161,17 +161,18 @@ class PackageUpdateSerializer(serializers.ModelSerializer):
     zone = serializers.PrimaryKeyRelatedField(
         queryset=TourismZone.objects.filter(is_active=True), required=False
     )
-    model = Package
-    fields = (
-        "title",
-        "category",
-        "zone",
-        "description",
-        "price",
-        "duration_days",
-        "max_people",
-        "is_active",
-    )
+    class Meta:
+        model = Package
+        fields = (
+            "title",
+            "category",
+            "zone",
+            "description",
+            "price",
+            "duration_days",
+            "max_people",
+            "is_active",
+        )
 
     def validate_price(self, value):
         if value <= 0:
