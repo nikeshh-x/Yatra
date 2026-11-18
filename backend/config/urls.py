@@ -21,6 +21,10 @@ urlpatterns = [
         "api/vendors/me/packages/",
         include("apps.packages.api.vendor_urls"),
     ),
+    path(
+        "api/v1/vendors/me/bookings/",
+        include("apps.bookings.api.vendor_urls"), 
+    ),
     path("api/packages/", include("apps.packages.api.urls")),
     # Admin Only
     path(

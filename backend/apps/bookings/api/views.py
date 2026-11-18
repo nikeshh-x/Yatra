@@ -1,8 +1,8 @@
-from rest_framework import generics, permissions, status
+from rest_framework import generics, permissions, status,filters
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.permissions import IsTourist
+from common.permissions import IsTourist, IsVendor
 
 from ..models import Booking, BookingStatus
 from .serializers import (
@@ -90,6 +90,94 @@ class BookingCancelView(APIView):
                 if booking.notes else note_line
             )
         booking.save(update_fields=["status", "notes", "updated_at"])
+
+        return Response(
+            BookingReadSerializer(booking, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+def _vendor_bookings_queryset(user):
+    profile = getattr(user, "vendor_profile", None)
+    if profile is None:
+        return Booking.objects.none()
+    return (
+        Booking.objects
+        .filter(vendor=profile)
+        .select_related(
+            "tourist", "package", "vendor",
+            "package__zone", "package__vendor",
+        )
+        .prefetch_related("package__images")
+    )
+
+
+class VendorBookingListView(generics.ListAPIView):
+    serializer_class = BookingListSerializer
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+    filter_backends = [filters.SearchFilter]
+    search_fields = (
+        "booking_number",
+        "tourist__email",
+        "tourist__phone_number",
+        "package__title",
+    )
+
+    def get_queryset(self):
+        qs = _vendor_bookings_queryset(self.request.user).order_by("-created_at")
+
+        params = self.request.query_params
+
+        status_param = params.get("status")
+        if status_param:
+            qs = qs.filter(status=status_param.upper())
+
+        from_param = params.get("from")
+        if from_param:
+            qs = qs.filter(start_date__gte=from_param)
+
+        to_param = params.get("to")
+        if to_param:
+            qs = qs.filter(start_date__lte=to_param)
+
+        return qs
+
+
+class VendorBookingDetailView(generics.RetrieveAPIView):
+    serializer_class = BookingReadSerializer
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+    lookup_field = "booking_number"
+
+    def get_queryset(self):
+        return _vendor_bookings_queryset(self.request.user)
+
+
+class VendorBookingCompleteView(APIView):
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+
+    def post(self, request, booking_number):
+        booking = (
+            _vendor_bookings_queryset(request.user)
+            .filter(booking_number=booking_number)
+            .first()
+        )
+        if booking is None:
+            return Response(
+                {"detail": "Booking not found."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        if booking.status != BookingStatus.CONFIRMED:
+            return Response(
+                {
+                    "detail": f"Only CONFIRMED bookings can be marked as "
+                              f"COMPLETED. Current status: {booking.status}."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        booking.status = BookingStatus.COMPLETED
+        booking.save(update_fields=["status", "updated_at"])
 
         return Response(
             BookingReadSerializer(booking, context={"request": request}).data,
