@@ -2,7 +2,7 @@ from rest_framework import generics, permissions, status,filters
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.permissions import IsTourist, IsVendor
+from common.permissions import IsTourist, IsVendor, IsAdmin
 
 from ..models import Booking, BookingStatus
 from .serializers import (
@@ -183,3 +183,66 @@ class VendorBookingCompleteView(APIView):
             BookingReadSerializer(booking, context={"request": request}).data,
             status=status.HTTP_200_OK,
         )
+
+
+def _admin_bookings_queryset():
+    return (
+        Booking.objects
+        .select_related(
+            "tourist", "package", "vendor",
+            "package__zone", "package__vendor",
+        )
+        .prefetch_related("package__images")
+    )
+
+
+class AdminBookingListView(generics.ListAPIView):
+    serializer_class = BookingListSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAdmin]
+    filter_backends = [filters.SearchFilter]
+    search_fields = (
+        "booking_number",
+        "tourist__email",
+        "tourist__phone_number",
+        "package__title",
+        "vendor__business_name",
+    )
+
+    def get_queryset(self):
+        qs = _admin_bookings_queryset().order_by("-created_at")
+        params = self.request.query_params
+
+        status_param = params.get("status")
+        if status_param:
+            qs = qs.filter(status=status_param.upper())
+
+        vendor_param = params.get("vendor")
+        if vendor_param:
+            qs = qs.filter(vendor_id=vendor_param)
+
+        tourist_param = params.get("tourist")
+        if tourist_param:
+            qs = qs.filter(tourist_id=tourist_param)
+
+        package_param = params.get("package")
+        if package_param:
+            qs = qs.filter(package_id=package_param)
+
+        from_param = params.get("from")
+        if from_param:
+            qs = qs.filter(start_date__gte=from_param)
+
+        to_param = params.get("to")
+        if to_param:
+            qs = qs.filter(start_date__lte=to_param)
+
+        return qs
+
+
+class AdminBookingDetailView(generics.RetrieveAPIView):
+    serializer_class = BookingReadSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAdmin]
+    lookup_field = "booking_number"
+
+    def get_queryset(self):
+        return _admin_bookings_queryset()
