@@ -60,7 +60,7 @@ class BookingCreateSerializer(serializers.Serializer):
             tourist=request.user,
             package=package,
             vendor=package.vendor,
-            start_date=self.validate["start_date"],
+            start_date=self.validated_data["start_date"],
             people=people,
             total_price=total_price,
             notes=validated_data.get("notes", ""),

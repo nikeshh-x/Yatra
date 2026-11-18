@@ -24,7 +24,7 @@ urlpatterns = [
         include("apps.packages.api.vendor_urls"),
     ),
     path(
-        "api/v1/vendors/me/bookings/",
+        "api/vendors/me/bookings/",
         include("apps.bookings.api.vendor_urls"),
     ),
     path("api/packages/", include("apps.packages.api.urls")),
@@ -37,8 +37,8 @@ urlpatterns = [
         "api/admin/vendors/",
         include("apps.vendors.api.admin_urls"),
     ),
-    path("api/v1/admin/bookings/", include("apps.bookings.api.admin_urls")),
-    
+    path("api/admin/bookings/", include("apps.bookings.api.admin_urls")),
+
     # -----------------------------------
     # Swagger Documentation
     # -----------------------------------
