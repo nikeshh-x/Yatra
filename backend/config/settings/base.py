@@ -3,13 +3,13 @@ Base settings for Project Yatra project.
 """
 
 from pathlib import Path
+from decouple import config, Csv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-# SECURITY - Override in development and production settings
-SECRET_KEY = "django-insecure-zkw0)jt)ne$i*7%vm(kxtqgo#%6vk)hs1kqoa-a&g66u3$#ola"
-DEBUG = False
-ALLOWED_HOSTS = []
+SECRET_KEY = config("SECRET_KEY")
+DEBUG = config("DEBUG", default=False, cast=bool)
+ALLOWED_HOSTS = config("ALLOWED_HOSTS", cast=Csv())
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -144,7 +144,8 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,  # hide /api/schema/ from the docs itself
     "COMPONENT_SPLIT_REQUEST": True,  # cleaner request vs response schemas
     "SORT_OPERATIONS": False,
-    "SCHEMA_PATH_PREFIX": "/api/v1",
+    # "SCHEMA_PATH_PREFIX": "/api/v1",
+    'SCHEMA_PATH_PREFIX': r'/api/', 
 }
 
 # import sentry_sdk
@@ -166,3 +167,7 @@ SPECTACULAR_SETTINGS = {
 #     # run the profiler on when there is an active transaction
 #     profile_lifecycle="trace",
 # )
+
+KHALTI_SECRET_KEY = config("KHALTI_SECRET_KEY", default="")
+KHALTI_API_BASE_URL = config("KHALTI_API_BASE_URL", default="https://dev.khalti.com/api/v2")
+KHALTI_WEBSITE_URL = config("KHALTI_WEBSITE_URL", default="http://localhost:8000")
