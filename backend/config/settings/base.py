@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     "apps.vendors",
     "apps.packages",
     "apps.bookings",
+    "apps.payments",
     
     # Third-Party
     "rest_framework",
