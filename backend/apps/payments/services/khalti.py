@@ -155,7 +155,7 @@ def initiate_payment(payment):
     website = getattr(settings, "KHALTI_WEBSITE_URL", "http://127.0.0.1:8000").rstrip(
         "/"
     )
-    return_url = f"{website}/api/v1/payments/khalti/callback/"
+    return_url = f"{website}/api/payments/khalti/callback/"
 
     tourist = payment.tourist
     full_name = (
