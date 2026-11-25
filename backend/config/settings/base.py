@@ -25,6 +25,7 @@ INSTALLED_APPS = [
     "apps.packages",
     "apps.bookings",
     "apps.payments",
+    "apps.payouts",
     
     # Third-Party
     "rest_framework",
@@ -172,3 +173,8 @@ SPECTACULAR_SETTINGS = {
 KHALTI_SECRET_KEY = config("KHALTI_SECRET_KEY", default="")
 KHALTI_API_BASE_URL = config("KHALTI_API_BASE_URL", default="https://dev.khalti.com/api/v2")
 KHALTI_WEBSITE_URL = config("KHALTI_WEBSITE_URL", default="http://localhost:8000")
+
+DEFAULT_COMMISSION_RATE = config(
+    "DEFAULT_COMMISSION_RATE",
+    default="10.00",    # string — will be cast to Decimal where used
+)
