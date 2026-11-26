@@ -1,3 +1,184 @@
+from decimal import Decimal
+import uuid
 from django.db import models
+from django.conf import settings
+from django.core.validators import MinValueValidator, MaxValueValidator
+from apps.vendors.models import VendorProfile
+from apps.bookings.models import Booking
+from apps.payments.models import Payment
 
-# Create your models here.
+
+class CommissionRuleTarget(models.TextChoices):
+    GLOBAL = "GLOBAL", "Global"
+    VENDOR = "VENDOR", "Vendor-Specific"
+
+
+class LedgerStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    APPROVED = "APPROVED", "Approved for payout"
+    SETTLED = "SETTLED", "Settled"
+    CANCELLED = "CANCELLED", "Cancelled"
+
+
+class CommissionRule(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    applies_to = models.CharField(
+        max_length=10,
+        choices=CommissionRuleTarget.choices,
+        default=CommissionRuleTarget.GLOBAL,
+    )
+    vendor = models.ForeignKey(
+        VendorProfile,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="commission_rules",
+        help_text="Required when applies_to=VENDOR. Must be null for GLOBAL.",
+    )
+    percentage = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Commission percentage, e.g. 10.00 for 10%.",
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "commission_rules"
+        ordering = ["applies_to", "-created_at"]
+        verbose_name = "Commission Rule"
+        verbose_name_plural = "Commission Rules"
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(applies_to="GLOBAL", vendor__isnull=True)
+                    | models.Q(applies_to="VENDOR", vendor__isnull=False)
+                ),
+                name="commission_rule_target_consistent",
+            ),
+            models.UniqueConstraint(
+                fields=["applies_to"],
+                condition=models.Q(applies_to="GLOBAL", is_active=True),
+                name="unique_active_global_rule",
+            ),
+            models.UniqueConstraint(
+                fields=["vendor"],
+                condition=models.Q(applies_to="VENDOR", is_active=True),
+                name="unique_active_vendor_rule",
+            ),
+        ]
+
+    def __str__(self):
+        target = (
+            "GLOBAL"
+            if self.applies_to == "GLOBAL"
+            else (f"vendor={self.vendor.business_name}" if self.vendor else "vendor=?")
+        )
+        status = "active" if self.is_active else "inactive"
+        return f"{target} — {self.percentage}% ({status})"
+
+
+class PayoutLedger(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    vendor = models.ForeignKey(
+        VendorProfile, on_delete=models.PROTECT, related_name="ledger_entries"
+    )
+    booking = models.OneToOneField(
+        Booking,
+        on_delete=models.PROTECT,
+        related_name="ledger_entry",
+        help_text="One ledger per booking(unique).",
+    )
+    payment = models.ForeignKey(
+        Payment,
+        on_delete=models.PROTECT,
+        related_name="ledger_entries",
+        help_text="The Successful payment that created this entry.",
+    )
+    gross_amount = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        help_text="The gross amount of the transaction.",
+    )
+    commission_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="The commission amount deducted from the gross amount.",
+    )
+    net_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="The net amount after deducting commission.",
+    )
+    status = models.CharField(
+        max_length=15,
+        choices=LedgerStatus.choices,
+        default=LedgerStatus.PENDING,
+        help_text="The current status of the ledger entry.",
+    )
+    settled_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "payout_ledger"
+        ordering = ["-created_at"]
+        verbose_name = "Payout Ledger Entry"
+        verbose_name_plural = "Payout Ledger Entries"
+        indexes = [
+            models.Index(fields=["vendor", "status"]),
+            models.Index(fields=["status"]),
+            models.Index(fields=["created_at"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(
+                    gross_amount__gt=0,
+                ),
+                name="ledger_gross_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    commission_amount__gte=0,
+                ),
+                name="ledger_commission_non_negative",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    net_amount__gte=0,
+                ),
+                name="ledger_net_non_negative",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.booking.booking_number} — "
+            f"gross={self.gross_amount} net={self.net_amount} "
+            f"({self.status})"
+        )
+
+    def save(self, *args, **kwargs):
+        if self.commission_amount is not None and self.net_amount is not None:
+            if self.commission_amount + self.net_amount != self.gross_amount:
+                raise ValueError(
+                    f"Money invariant violated: "
+                    f"commission ({self.commission_amount}) + "
+                    f"net ({self.net_amount}) != "
+                    f"gross ({self.gross_amount})."
+                )
+        super().save(*args, **kwargs)
+
+    @property
+    def is_pending(self):
+        return self.status == LedgerStatus.PENDING
+
+    @property
+    def is_settled(self):
+        return self.status == LedgerStatus.SETTLED
