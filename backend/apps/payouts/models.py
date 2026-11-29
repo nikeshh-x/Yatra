@@ -103,6 +103,12 @@ class PayoutLedger(models.Model):
         validators=[MinValueValidator(Decimal("0.01"))],
         help_text="The gross amount of the transaction.",
     )
+    commission_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Snapshot of the rate applied at booking time.",
+    )
     commission_amount = models.DecimalField(
         max_digits=12,
         decimal_places=2,
