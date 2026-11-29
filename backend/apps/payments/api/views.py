@@ -21,6 +21,39 @@ from .serializers import (
 logger = logging.getLogger(__name__)
 
 
+def _create_ledger_for_payment(payment):
+    """
+    Create a PayoutLedger entry for a successful payment.
+
+    Idempotent: skips silently if a ledger already exists for this booking.
+    Runs inside the caller's transaction.atomic() — if this raises,
+    the whole confirm rolls back.
+    """
+    from apps.payouts.models import PayoutLedger
+    from apps.payouts.services import resolve_commission
+
+    booking = payment.booking
+    vendor = booking.vendor
+
+    # Idempotency — the OneToOne on booking is the ultimate guarantee,
+    # but this check prevents the IntegrityError from firing in the
+    # common case (duplicate callback).
+    if PayoutLedger.objects.filter(booking=booking).exists():
+        return
+
+    split = resolve_commission(vendor, payment.amount)
+
+    PayoutLedger.objects.create(
+        vendor=vendor,
+        booking=booking,
+        payment=payment,
+        gross_amount=payment.amount,
+        commission_rate=split["rate"],
+        commission_amount=split["commission_amount"],
+        net_amount=split["net_amount"],
+    )
+
+
 # ─────────────────────────────────────────────────────────────
 # Initiate
 # ─────────────────────────────────────────────────────────────
@@ -42,8 +75,7 @@ class PaymentInitiateView(APIView):
 
         # Look up booking
         booking = (
-            Booking.objects
-            .select_related("tourist", "package", "vendor")
+            Booking.objects.select_related("tourist", "package", "vendor")
             .filter(booking_number=booking_number)
             .first()
         )
@@ -69,8 +101,7 @@ class PaymentInitiateView(APIView):
 
         # Idempotency: reuse existing PENDING/PROCESSING payment if any
         existing = (
-            Payment.objects
-            .filter(
+            Payment.objects.filter(
                 booking=booking,
                 status__in=[PaymentStatus.PENDING, PaymentStatus.PROCESSING],
             )
@@ -84,15 +115,17 @@ class PaymentInitiateView(APIView):
             cached = meta.get("initiate_response") or {}
             if cached.get("payment_url"):
                 return Response(
-                    PaymentInitiateResponseSerializer({
-                        "payment_number": existing.payment_number,
-                        "pidx": existing.transaction_id,
-                        "payment_url": cached["payment_url"],
-                        "expires_at": cached.get("expires_at"),
-                        "expires_in": cached.get("expires_in"),
-                        "amount": existing.amount,
-                        "status": existing.status,
-                    }).data,
+                    PaymentInitiateResponseSerializer(
+                        {
+                            "payment_number": existing.payment_number,
+                            "pidx": existing.transaction_id,
+                            "payment_url": cached["payment_url"],
+                            "expires_at": cached.get("expires_at"),
+                            "expires_in": cached.get("expires_in"),
+                            "amount": existing.amount,
+                            "status": existing.status,
+                        }
+                    ).data,
                     status=status.HTTP_200_OK,
                 )
             payment = existing
@@ -133,20 +166,27 @@ class PaymentInitiateView(APIView):
             **(payment.metadata or {}),
             "initiate_response": result["raw"],
         }
-        payment.save(update_fields=[
-            "transaction_id", "status", "metadata", "updated_at",
-        ])
+        payment.save(
+            update_fields=[
+                "transaction_id",
+                "status",
+                "metadata",
+                "updated_at",
+            ]
+        )
 
         return Response(
-            PaymentInitiateResponseSerializer({
-                "payment_number": payment.payment_number,
-                "pidx": result["pidx"],
-                "payment_url": result["payment_url"],
-                "expires_at": result.get("expires_at"),
-                "expires_in": result.get("expires_in"),
-                "amount": payment.amount,
-                "status": payment.status,
-            }).data,
+            PaymentInitiateResponseSerializer(
+                {
+                    "payment_number": payment.payment_number,
+                    "pidx": result["pidx"],
+                    "payment_url": result["payment_url"],
+                    "expires_at": result.get("expires_at"),
+                    "expires_in": result.get("expires_in"),
+                    "amount": payment.amount,
+                    "status": payment.status,
+                }
+            ).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -164,8 +204,7 @@ class PaymentListView(generics.ListAPIView):
 
     def get_queryset(self):
         return (
-            Payment.objects
-            .filter(tourist=self.request.user)
+            Payment.objects.filter(tourist=self.request.user)
             .select_related("tourist", "booking", "booking__package", "booking__vendor")
             .order_by("-created_at")
         )
@@ -181,28 +220,30 @@ class PaymentDetailView(generics.RetrieveAPIView):
     lookup_field = "payment_number"
 
     def get_queryset(self):
-        return (
-            Payment.objects
-            .filter(tourist=self.request.user)
-            .select_related("tourist", "booking", "booking__package", "booking__vendor")
+        return Payment.objects.filter(tourist=self.request.user).select_related(
+            "tourist", "booking", "booking__package", "booking__vendor"
         )
+
 
 # ─────────────────────────────────────────────────────────────
 # Shared: confirm a successful payment (idempotent, race-safe)
-# ─────────────────────────────────────────────────────────────
 def _confirm_payment_if_eligible(payment, khalti_data):
     """
     Called when Khalti says "Completed".
     Idempotent: if payment already SUCCESS, returns unchanged.
 
+    Side effects (atomic):
+        - payment.status = SUCCESS
+        - booking.status = CONFIRMED (if PENDING)
+        - PayoutLedger entry created (if not already existing)
+
     Returns (payment, changed: bool).
     """
     with transaction.atomic():
-        # Re-fetch with row locks to prevent concurrent confirm
+        # Re-fetch with locks + eager-load vendor/package for ledger creation
         payment = (
-            Payment.objects
-            .select_for_update()
-            .select_related("booking")
+            Payment.objects.select_for_update()
+            .select_related("booking", "booking__vendor", "booking__package")
             .get(pk=payment.pk)
         )
 
@@ -223,13 +264,15 @@ def _confirm_payment_if_eligible(payment, khalti_data):
                 "expected_paisa": expected_paisa,
                 "actual_paisa": actual_paisa,
             }
-            payment.save(update_fields=[
-                "status", "failed_at", "metadata", "updated_at",
-            ])
+            payment.save(
+                update_fields=[
+                    "status",
+                    "failed_at",
+                    "metadata",
+                    "updated_at",
+                ]
+            )
             return payment, True
-
-        # Save transaction_id from Khalti (the real txn id, not pidx)
-        real_txn = khalti_data.get("transaction_id") or payment.transaction_id
 
         # Update payment
         payment.status = PaymentStatus.SUCCESS
@@ -238,21 +281,24 @@ def _confirm_payment_if_eligible(payment, khalti_data):
             **(payment.metadata or {}),
             "lookup_response": khalti_data,
         }
-        payment.save(update_fields=[
-            "status", "completed_at", "metadata", "updated_at",
-        ])
+        payment.save(
+            update_fields=[
+                "status",
+                "completed_at",
+                "metadata",
+                "updated_at",
+            ]
+        )
 
         # Update booking
         booking = payment.booking
-        # Re-fetch with lock
-        booking = (
-            booking.__class__.objects
-            .select_for_update()
-            .get(pk=booking.pk)
-        )
+        booking = booking.__class__.objects.select_for_update().get(pk=booking.pk)
         if booking.status == BookingStatus.PENDING:
             booking.status = BookingStatus.CONFIRMED
             booking.save(update_fields=["status", "updated_at"])
+
+        # Create ledger entry (idempotent)
+        _create_ledger_for_payment(payment)
 
         return payment, True
 
@@ -280,9 +326,15 @@ def _update_payment_from_lookup(payment, khalti_data):
             **(payment.metadata or {}),
             "lookup_response": khalti_data,
         }
-        payment.save(update_fields=[
-            "status", "failed_at", "completed_at", "metadata", "updated_at",
-        ])
+        payment.save(
+            update_fields=[
+                "status",
+                "failed_at",
+                "completed_at",
+                "metadata",
+                "updated_at",
+            ]
+        )
     return payment
 
 
@@ -297,6 +349,7 @@ def _apply_lookup_result(payment, khalti_data):
     else:
         payment = _update_payment_from_lookup(payment, khalti_data)
     return payment
+
 
 # ─────────────────────────────────────────────────────────────
 # Callback (browser redirect from Khalti)
@@ -324,8 +377,7 @@ class PaymentCallbackView(APIView):
 
         # Find payment
         payment = (
-            Payment.objects
-            .select_related("tourist", "booking")
+            Payment.objects.select_related("tourist", "booking")
             .filter(transaction_id=pidx)
             .first()
         )
@@ -349,12 +401,15 @@ class PaymentCallbackView(APIView):
         # Apply
         payment = _apply_lookup_result(payment, khalti_data)
 
-        return Response({
-            "payment_number": payment.payment_number,
-            "status": payment.status,
-            "booking_number": payment.booking.booking_number,
-            "booking_status": payment.booking.status,
-        }, status=status.HTTP_200_OK)
+        return Response(
+            {
+                "payment_number": payment.payment_number,
+                "status": payment.status,
+                "booking_number": payment.booking.booking_number,
+                "booking_status": payment.booking.status,
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 # ─────────────────────────────────────────────────────────────
@@ -372,8 +427,7 @@ class PaymentVerifyView(APIView):
 
     def post(self, request, payment_number):
         payment = (
-            Payment.objects
-            .select_related("tourist", "booking")
+            Payment.objects.select_related("tourist", "booking")
             .filter(payment_number=payment_number, tourist=request.user)
             .first()
         )
@@ -385,8 +439,10 @@ class PaymentVerifyView(APIView):
 
         # Idempotency — if already resolved, return current state
         if payment.status in (
-            PaymentStatus.SUCCESS, PaymentStatus.FAILED,
-            PaymentStatus.CANCELLED, PaymentStatus.REFUNDED,
+            PaymentStatus.SUCCESS,
+            PaymentStatus.FAILED,
+            PaymentStatus.CANCELLED,
+            PaymentStatus.REFUNDED,
         ):
             return Response(
                 PaymentSerializer(payment, context={"request": request}).data,
