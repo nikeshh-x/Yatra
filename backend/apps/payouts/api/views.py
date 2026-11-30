@@ -4,12 +4,13 @@ from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from common.permissions import IsVendor
+from common.permissions import IsVendor, IsAdmin
 
-from apps.payouts.models import LedgerStatus, PayoutLedger
+from apps.payouts.models import LedgerStatus, PayoutLedger, CommissionRule
 from apps.payouts.api.serializers import (
     EarningsSummarySerializer,
     PayoutLedgerSerializer,
+    CommissionRuleSerializer,
 )
 
 
@@ -91,15 +92,63 @@ class VendorLedgerListView(generics.ListAPIView):
         )
         params = self.request.query_params
 
-        status_param = params.get('status')
+        status_param = params.get("status")
         if status_param:
             qs = qs.filter(status=status_param.upper())
-        from_param = params.get('from')
+        from_param = params.get("from")
         if from_param:
             qs = qs.filter(created_at__date__gte=from_param)
 
-        to_param = params.get('to')
+        to_param = params.get("to")
         if to_param:
             qs = qs.filter(created_at__date__lte=to_param)
         return qs
+
+
+class AdminCommissionRuleListCreateView(generics.ListCreateAPIView):
+    serializer_class = CommissionRuleSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAdmin]
+
+    def get_queryset(self):
+        qs = CommissionRule.objects.select_related("vendor").order_by(
+            "-is_active", "applies_to", "-created_at"
+        )
+        params = self.request.query_params
+
+        applies_to = params.get("applies_to")
+        if applies_to:
+            qs = qs.filter(applies_to=applies_to.upper())
+
+        vendor_param = params.get("vendor")
+        if vendor_param:
+            qs = qs.filter(vendor_id=vendor_param)
+
+        is_active_param = params.get("is_active")
+        if is_active_param is not None:
+            is_active_param = is_active_param.lower()
+            if is_active_param in ("true", "1", "yes"):
+                qs = qs.filter(is_active=True)
+            elif is_active_param in ("false", "0", "no"):
+                qs = qs.filter(is_active=False)
+
+        return qs
+
+
+class AdminCommissionRuleDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = CommissionRuleSerializer
+    permission_classes = [permissions.IsAuthenticated, IsAdmin]
+
+    lookup_field = "id"
+
+    def get_queryset(self):
+        return CommissionRule.objects.select_related("vendor")
+
+    def destroy(self, request, *args, **kwargs):
+        rule = self.get_object()
+        if not rule.is_active:
+            return Response({"detail": "Rule is already inactive."}, status=status.HTTP_400_BAD_REQUEST)
+        rule.is_acitve=False
+        rule.save(update_fields=['is_acitve', 'updated_at'])
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     

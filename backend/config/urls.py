@@ -28,6 +28,7 @@ urlpatterns = [
     # -------------------------------------------------------------------------------------
     path("api/admin/vendors/", include("apps.vendors.api.admin_urls")),
     path("api/admin/bookings/", include("apps.bookings.api.admin_urls")),
+    path('api/admin/commission-rules/', include('apps.payouts.api.admin_urls')),
     # API documentation
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path(
