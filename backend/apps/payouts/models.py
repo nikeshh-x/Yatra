@@ -20,6 +20,18 @@ class LedgerStatus(models.TextChoices):
     CANCELLED = "CANCELLED", "Cancelled"
 
 
+class PayoutStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    PROCESSING = "PROCESSING", "Processing"
+    SETTLED = "SETTLED", "Settled"
+    FAILED = "FAILED", "Failed"
+
+
+class PayoutMethod(models.TextChoices):
+    BANK = "BANK", "Bank Transfer"
+    KHALTI = "KHALTI", "Khalti Wallet"
+
+
 class CommissionRule(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     applies_to = models.CharField(
@@ -121,6 +133,13 @@ class PayoutLedger(models.Model):
         validators=[MinValueValidator(Decimal("0.00"))],
         help_text="The net amount after deducting commission.",
     )
+    payout = models.ForeignKey(
+        "payouts.Payout",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="ledger_entries",
+    )
     status = models.CharField(
         max_length=15,
         choices=LedgerStatus.choices,
@@ -188,3 +207,118 @@ class PayoutLedger(models.Model):
     @property
     def is_settled(self):
         return self.status == LedgerStatus.SETTLED
+
+
+def generate_payout_number():
+    from datetime import date as date_cls
+
+    today = date_cls.today().strftime("%Y%m%d")
+    prefix = f"YAT-PO-{today}-"
+
+    last = (
+        Payout.objects
+        .filter(payout_number__startswith=prefix)
+        .order_by("-payout_number")
+        .first()
+    )
+
+    if last is None:
+        seq = 1
+    else:
+        try:
+            last_seq = int(last.payout_number[-4:])
+        except ValueError:
+            last_seq = 0
+        seq = last_seq + 1
+
+    return f"{prefix}{seq:04d}"
+
+
+class Payout(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    payout_number = models.CharField(
+        max_length=28,
+        unique=True,
+        db_index=True,
+        editable=False,
+    )
+
+    vendor = models.ForeignKey(
+        "vendors.VendorProfile",
+        on_delete=models.PROTECT,
+        related_name="payouts",
+    )
+    total_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    method = models.CharField(
+        max_length=10,
+        choices=PayoutMethod.choices,
+        default=PayoutMethod.BANK,
+    )
+    reference_number = models.CharField(max_length=120, blank=True, default="")
+
+    status = models.CharField(
+        max_length=15,
+        choices=PayoutStatus.choices,
+        default=PayoutStatus.PENDING,
+    )
+
+    # Audit
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="approved_payouts",
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    settled_at = models.DateTimeField(null=True, blank=True)
+    failed_reason = models.TextField(blank=True)
+    notes = models.TextField(blank=True)
+
+    # Timestamps
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "payouts"
+        ordering = ["-created_at"]
+        verbose_name = "Payout"
+        verbose_name_plural = "Payouts"
+        indexes = [
+            models.Index(fields=["status"]),
+            models.Index(fields=["vendor", "-created_at"]),
+            models.Index(fields=["-created_at"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(total_amount__gt=0),
+                name="payout_total_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.payout_number} — {self.vendor.business_name} — "
+            f"{self.total_amount} ({self.status})"
+        )
+
+    def save(self, *args, **kwargs):
+        if not self.payout_number:
+            self.payout_number = generate_payout_number()
+        super().save(*args, **kwargs)
+
+    @property
+    def is_pending(self):
+        return self.status == PayoutStatus.PENDING
+
+    @property
+    def is_settled(self):
+        return self.status == PayoutStatus.SETTLED
+
+    @property
+    def is_failed(self):
+        return self.status == PayoutStatus.FAILED

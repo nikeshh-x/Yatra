@@ -178,3 +178,12 @@ DEFAULT_COMMISSION_RATE = config(
     "DEFAULT_COMMISSION_RATE",
     default="10.00",    # string — will be cast to Decimal where used
 )
+
+MIN_PAYOUT_AMOUNT = config(
+    "MIN_PAYOUT_AMOUNT",
+    default="1000.00",
+)
+DEFAULT_PAYOUT_METHOD = config(
+    "DEFAULT_PAYOUT_METHOD",
+    default="BANK",
+)
