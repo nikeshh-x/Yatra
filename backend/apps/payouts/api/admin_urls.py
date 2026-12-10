@@ -2,6 +2,7 @@ from django.urls import path
 from apps.payouts.api.views import (
     AdminCommissionRuleDetailView,
     AdminCommissionRuleListCreateView,
+    
 )
 
 app_name = "admin_commission_rules"
