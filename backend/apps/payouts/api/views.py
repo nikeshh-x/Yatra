@@ -275,7 +275,7 @@ class VendorPayoutDetailView(generics.RetrieveAPIView):
             .prefetch_related("ledger_entries")
         )
 
-class AdminPayoutListView(generics.ListAPIView):
+class AdminPayoutListCreateView(generics.ListAPIView):
     serializer_class = PayoutListSerializer
     permission_classes = [permissions.IsAuthenticated, IsAdmin]
 
