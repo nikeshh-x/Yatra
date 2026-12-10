@@ -6,9 +6,23 @@ from rest_framework.views import APIView
 
 from common.permissions import IsVendor, IsAdmin
 
-from apps.payouts.models import LedgerStatus, PayoutLedger, CommissionRule
+from apps.payouts.models import (
+    CommissionRule,
+    LedgerStatus,
+    Payout,
+    PayoutLedger,
+    PayoutStatus,
+)
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Sum
+
 from apps.payouts.api.serializers import (
+    CommissionRuleSerializer,
     EarningsSummarySerializer,
+    PayoutCreateSerializer,
+    PayoutListSerializer,
+    PayoutSerializer,
     PayoutLedgerSerializer,
     CommissionRuleSerializer,
 )
@@ -146,9 +160,115 @@ class AdminCommissionRuleDetailView(generics.RetrieveUpdateDestroyAPIView):
     def destroy(self, request, *args, **kwargs):
         rule = self.get_object()
         if not rule.is_active:
-            return Response({"detail": "Rule is already inactive."}, status=status.HTTP_400_BAD_REQUEST)
-        rule.is_acitve=False
-        rule.save(update_fields=['is_acitve', 'updated_at'])
+            return Response(
+                {"detail": "Rule is already inactive."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        rule.is_acitve = False
+        rule.save(update_fields=["is_acitve", "updated_at"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    
+
+class VendorPayoutListCreateView(generics.ListCreateAPIView):
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+
+    def get_serializer_class(self):
+        if self.request.method == "POST":
+            return PayoutCreateSerializer
+        return PayoutListSerializer
+
+    def get_queryset(self):
+        profile = _get_vendor_profile_or_none(self.request)
+        if profile is None:
+            return Payout.objects.none()
+
+        qs = (
+            Payout.objects.filter(vendor=profile)
+            .select_related("vendor", "approved_by")
+            .prefetch_related("ledger_entries")
+            .order_by("-created_at")
+        )
+        status_param = self.request.query_params.get("status")
+
+        if status_param:
+            qs = qs.filter(status=status_param.upper())
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        profile = _get_vendor_profile_or_none(request)
+        if profile is None:
+            return Response(
+                {"detail": "You must have a vendor profile to request payouts."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        payload = PayoutCreateSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        method = payload.validated_data["method"]
+        notes = payload.validated_data.get("notes", "")
+
+        active_payouts = Payout.objects.filter(
+            vendor=profile,
+            status__in=[PayoutStatus.PENDING, PayoutStatus.PROCESSING],
+        ).first()
+        if active_payouts:
+            return Response(
+                {
+                    "detail": f"You already have a {active_payouts} payout. {active_payouts.payout_number}. Wait for it to complete before requesting another."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        pending_ledger = PayoutLedger.objects.filter(
+            vendor=profile,
+            status=LedgerStatus.PENDING,
+            payout__isnull=True,
+        )
+        total = pending_ledger.aggregate(total=Sum("net_amount"))["total"] or Decimal(
+            "0.00"
+        )
+
+        if total <= Decimal("0.00"):
+            return Response(
+                {"decimal": "You have no pending earnigns to withdraw"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        min_amount = Decimal(str(settings.MIN_PAYOUT_AMOUNT))
+        if total < min_amount:
+            return Response(
+                {
+                    "detail": f"Minimum payout is Rs.{min_amount}. You have Rs.{total} pending."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            payout = Payout.objects.create(
+                vendor=profile,
+                total_amount=total,
+                method=method,
+                notes=notes,
+                status=PayoutStatus.PENDING,
+            )
+            pending_ledger.update(payout=payout)
+
+        return Response(
+            PayoutSerializer(payout, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class VendorPayoutDetailView(generics.RetrieveAPIView):
+    serializer_class = PayoutSerializer
+    permission_classes = [permissions.IsAuthenticated, IsVendor]
+    lookup_field = "payout_number"
+
+    def get_queryset(self):
+        profile = _get_vendor_profile_or_none(self.request)
+        if profile is None:
+            return Payout.objects.none()
+        return (
+            Payout.objects.filter(vendor=profile)
+            .select_related("vendor", "approved_by")
+            .prefetch_related("ledger_entries")
+        )
