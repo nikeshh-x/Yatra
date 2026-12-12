@@ -26,7 +26,7 @@ INSTALLED_APPS = [
     "apps.bookings",
     "apps.payments",
     "apps.payouts",
-    
+    "apps.notifications",
     # Third-Party
     "rest_framework",
     "drf_spectacular",
@@ -100,11 +100,25 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 
 # Email
-MAILERS = {
-    "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
-    },
-}
+# MAILERS = {
+#     "default": {
+#         "BACKEND": "django.core.mail.backends.console.EmailBackend",
+#     },
+# }
+EMAIL_BACKEND = config(
+    "EMAIL_BACKEND",
+    default="django.core.mail.backends.console.EmailBackend",
+)
+EMAIL_HOST = config("EMAIL_HOST", default="")
+EMAIL_PORT = config("EMAIL_PORT", default=587, cast=int)
+EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
+EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
+
+DEFAULT_FROM_EMAIL = config(
+    "DEFAULT_FROM_EMAIL",
+    default="Yatra <noreply@yatra.local>",
+)
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -147,7 +161,7 @@ SPECTACULAR_SETTINGS = {
     "COMPONENT_SPLIT_REQUEST": True,  # cleaner request vs response schemas
     "SORT_OPERATIONS": False,
     # "SCHEMA_PATH_PREFIX": "/api/v1",
-    'SCHEMA_PATH_PREFIX': r'/api/', 
+    "SCHEMA_PATH_PREFIX": r"/api/",
 }
 
 # import sentry_sdk
@@ -171,12 +185,14 @@ SPECTACULAR_SETTINGS = {
 # )
 
 KHALTI_SECRET_KEY = config("KHALTI_SECRET_KEY", default="")
-KHALTI_API_BASE_URL = config("KHALTI_API_BASE_URL", default="https://dev.khalti.com/api/v2")
+KHALTI_API_BASE_URL = config(
+    "KHALTI_API_BASE_URL", default="https://dev.khalti.com/api/v2"
+)
 KHALTI_WEBSITE_URL = config("KHALTI_WEBSITE_URL", default="http://localhost:8000")
 
 DEFAULT_COMMISSION_RATE = config(
     "DEFAULT_COMMISSION_RATE",
-    default="10.00",    # string — will be cast to Decimal where used
+    default="10.00",  # string — will be cast to Decimal where used
 )
 
 MIN_PAYOUT_AMOUNT = config(
