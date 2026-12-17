@@ -53,6 +53,46 @@ def _create_ledger_for_payment(payment):
         net_amount=split["net_amount"],
     )
 
+def _send_payment_success_notifications(payment):
+    from apps.notifications.services import send_notification
+    from apps.notifications.models import NotificationType
+
+    booking = payment.booking
+    package_title = booking.package.title
+    amount = payment.amount
+    booking_number = booking.booking_number
+    payment_number = payment.payment_number
+
+    send_notification(
+        user=booking.tourist,
+        type=NotificationType.PAYMENT_SUCCESS,
+        title=f"Payment confirmed - {package_title}",
+        body=(
+            f"Your payment of Rs. {amount} for {package_title} was successful."
+            f"Booking {booking_number} is now confirmed."
+            f"Happy Travels!"
+        ),
+        data={
+            "booking_number": booking_number,
+            "payment_number": payment_number,
+            "amount": str(amount),
+        },
+    )
+    send_notification(
+        user=booking.vendor.user,
+        type=NotificationType.PAYMENT_RECEIVED,
+        title=f"New paid booking - {package_title}",
+        body=(
+            f"{booking.tourist.full_name} paid Rs.{amount}  for {package_title}."
+            f"Booking {booking_number} is confirmed."
+            f"Your earnings will appear in your ledger shortly."
+        ),
+        data={
+            "booking_number": booking_number,
+            "payment_number": payment_number,
+            "amount": str(amount),
+        },
+    )
 
 # ─────────────────────────────────────────────────────────────
 # Initiate
@@ -299,7 +339,7 @@ def _confirm_payment_if_eligible(payment, khalti_data):
 
         # Create ledger entry (idempotent)
         _create_ledger_for_payment(payment)
-
+        _send_payment_success_notifications(payment)
         return payment, True
 
 
