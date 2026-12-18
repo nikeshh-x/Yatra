@@ -17,6 +17,61 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.views import APIView
 
 
+def _notify_vendor_status_change(vendor, new_status, reason=""):
+    from apps.notifications.services import send_notification
+    from apps.notifications.models import NotificationType
+
+    user = vendor.user
+    business = vendor.business_name
+
+    if new_status == "APPROVED":
+        send_notification(
+            user=user,
+            type=NotificationType.VENDOR_APPROVED,
+            title=f"You are verified - {business}",
+            body=(
+                f"Great news! Your vendor account for {business} has been approved. You can now create and publish packages on Yatra."
+            ),
+            data={
+                "vendor_id": str(vendor.id),
+                "business_name": business,
+                "url": "/vendor/dashboard",
+            },
+        )
+
+    elif new_status == "REJECTED":
+        send_notification(
+            user=user,
+            type=NotificationType.VENDOR_REJECTED,
+            title=f"Verification declined - {business}",
+            body=(
+                f"Your vendor account for {business} was not approved. Reason: {reason}. You can update your documents and re-apply."
+            ),
+            data={
+                "vendor_id": str(vendor.id),
+                "business_name": business,
+                "reason": reason,
+                "url": "/vendor/verification",
+            },
+        )
+
+    elif new_status == "SUSPENDED":
+        send_notification(
+            user=user,
+            type=NotificationType.VENDOR_SUSPENDED,
+            title=f"Account suspended - {business}",
+            body=(
+                f"Your vendor account for {business} has been suspended. Reason: {reason}. Contact support to resolve."
+            ),
+            data={
+                "vendor_id": str(vendor.id),
+                "business_name": business,
+                "reason": reason,
+                "url": "/vendor/verification",
+            },
+        )
+
+
 class VendorMeView(generics.GenericAPIView):
     permission_classes = [permissions.IsAuthenticated, IsVendor]
 
@@ -212,6 +267,11 @@ class _AdminVendorActionBase(APIView):
                 "updated_at",
             ]
         )
+        _notify_vendor_status_change(
+            vendor=vendor,
+            new_status=self.new_status,
+            reason=reason if self.requires_reason else "",
+        )
         return Response(
             VendorAdminSerializer(vendor, context={"request": request}).data,
             status=status.HTTP_200_OK,
@@ -219,6 +279,7 @@ class _AdminVendorActionBase(APIView):
 
     def _get_reason_serializer(self, *args, **kwargs):
         raise NotImplementedError
+
 
 class AdminVendorApproveView(_AdminVendorActionBase):
     """POST /api/v1/admin/vendors/{id}/approve/"""
