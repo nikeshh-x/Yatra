@@ -12,7 +12,7 @@ from apps.payouts.models import (
     Payout,
     PayoutLedger,
     PayoutStatus,
-    PayoutMethod
+    PayoutMethod,
 )
 from django.conf import settings
 from django.db import transaction
@@ -49,6 +49,54 @@ def _zero_summary():
         },
         "currency": "NPR",
     }
+
+
+def _notify_payout_status_change(payout, new_status, reason=""):
+    from apps.notifications.services import send_notification
+    from apps.notifications.models import NotificationType
+
+    user = payout.vendor.user
+    amount = payout.total_amount
+    payout_number = payout.payout_number
+    method_display = payout.get_method_display()
+
+    if new_status == "SETTLED":
+        reference = payout.reference_number or "N/A"
+        send_notification(
+            user=user,
+            type=NotificationType.PAYOUT_SETTLED,
+            title=f"Payout settled - Rs.{amount}",
+            body=(
+                f"Your payout of Rs. {amount} was sent via {method_display}."
+                f" Reference: {reference}."
+                f"It should reach your account within 1-3 business days. Thank you for partnering with us!"
+            ),
+            data={
+                "payout_number": payout_number,
+                "amount": str(amount),
+                "method": payout.method,
+                "reference_number": reference,
+                "url": f"/vendor/payouts/{payout_number}",
+            },
+        )
+    elif new_status == "FAILED":
+        send_notification(
+            user=user,
+            type=NotificationType.PAYOUT_FAILED,
+            title="Payout Failed - Rs. {amount}",
+            body=(
+                f"Your payout of Rs. {amount} counld not be precessed."
+                f"Reason: {reason}."
+                f"your earnings are back in your pending balance - you can request a new payout."
+            ),
+            data={
+                "payout_number": payout_number,
+                "amount": str(amount),
+                "method": payout.method,
+                "reason": reason,
+                "url": f"/vendor/payouts/{payout_number}",
+            },
+        )
 
 
 class VendorEarningsView(APIView):
@@ -275,14 +323,14 @@ class VendorPayoutDetailView(generics.RetrieveAPIView):
             .prefetch_related("ledger_entries")
         )
 
+
 class AdminPayoutListCreateView(generics.ListAPIView):
     serializer_class = PayoutListSerializer
     permission_classes = [permissions.IsAuthenticated, IsAdmin]
 
     def get_queryset(self):
         qs = (
-            Payout.objects
-            .select_related("vendor", "approved_by")
+            Payout.objects.select_related("vendor", "approved_by")
             .prefetch_related("ledger_entries")
             .order_by("-created_at")
         )
@@ -317,10 +365,8 @@ class AdminPayoutDetailView(generics.RetrieveAPIView):
     lookup_field = "payout_number"
 
     def get_queryset(self):
-        return (
-            Payout.objects
-            .select_related("vendor", "approved_by")
-            .prefetch_related("ledger_entries")
+        return Payout.objects.select_related("vendor", "approved_by").prefetch_related(
+            "ledger_entries"
         )
 
 
@@ -360,20 +406,18 @@ class AdminPayoutCreateView(APIView):
             )
 
         with transaction.atomic():
-            ledger_qs = (
-                PayoutLedger.objects
-                .select_for_update()
-                .filter(
-                    id__in=ledger_ids,
-                    vendor=vendor,
-                    status=LedgerStatus.PENDING,
-                    payout__isnull=True,
-                )
+            ledger_qs = PayoutLedger.objects.select_for_update().filter(
+                id__in=ledger_ids,
+                vendor=vendor,
+                status=LedgerStatus.PENDING,
+                payout__isnull=True,
             )
             entries = list(ledger_qs)
             if not entries:
                 return Response(
-                    {"detail": "No valid PENDING ledger entries found for this vendor."},
+                    {
+                        "detail": "No valid PENDING ledger entries found for this vendor."
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -391,9 +435,9 @@ class AdminPayoutCreateView(APIView):
                 notes=notes,
                 status=PayoutStatus.PENDING,
             )
-            PayoutLedger.objects.filter(
-                id__in=[e.id for e in entries]
-            ).update(payout=payout)
+            PayoutLedger.objects.filter(id__in=[e.id for e in entries]).update(
+                payout=payout
+            )
 
         return Response(
             PayoutSerializer(payout, context={"request": request}).data,
@@ -408,8 +452,7 @@ def _get_locked_payout(payout_number):
     """
     try:
         payout = (
-            Payout.objects
-            .select_for_update()
+            Payout.objects.select_for_update()
             .select_related("vendor")
             .get(payout_number=payout_number)
         )
@@ -433,17 +476,24 @@ class AdminPayoutApproveView(APIView):
 
             if payout.status != PayoutStatus.PENDING:
                 return Response(
-                    {"detail": f"Only PENDING payouts can be approved. "
-                               f"Current status: {payout.status}."},
+                    {
+                        "detail": f"Only PENDING payouts can be approved. "
+                        f"Current status: {payout.status}."
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
             payout.status = PayoutStatus.PROCESSING
             payout.approved_by = request.user
             payout.approved_at = timezone.now()
-            payout.save(update_fields=[
-                "status", "approved_by", "approved_at", "updated_at",
-            ])
+            payout.save(
+                update_fields=[
+                    "status",
+                    "approved_by",
+                    "approved_at",
+                    "updated_at",
+                ]
+            )
 
         return Response(
             PayoutSerializer(payout, context={"request": request}).data,
@@ -467,8 +517,10 @@ class AdminPayoutSettleView(APIView):
 
             if payout.status != PayoutStatus.PROCESSING:
                 return Response(
-                    {"detail": f"Only PROCESSING payouts can be settled. "
-                               f"Current status: {payout.status}."},
+                    {
+                        "detail": f"Only PROCESSING payouts can be settled. "
+                        f"Current status: {payout.status}."
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -477,10 +529,18 @@ class AdminPayoutSettleView(APIView):
             payout.reference_number = reference
             payout.settled_at = now
             if notes:
-                payout.notes = (payout.notes + "\n" + notes).strip() if payout.notes else notes
-            payout.save(update_fields=[
-                "status", "reference_number", "settled_at", "notes", "updated_at",
-            ])
+                payout.notes = (
+                    (payout.notes + "\n" + notes).strip() if payout.notes else notes
+                )
+            payout.save(
+                update_fields=[
+                    "status",
+                    "reference_number",
+                    "settled_at",
+                    "notes",
+                    "updated_at",
+                ]
+            )
 
             # Flip linked ledger entries to SETTLED
             PayoutLedger.objects.filter(payout=payout).update(
@@ -511,8 +571,10 @@ class AdminPayoutFailView(APIView):
 
             if payout.status != PayoutStatus.PROCESSING:
                 return Response(
-                    {"detail": f"Only PROCESSING payouts can be failed. "
-                               f"Current status: {payout.status}."},
+                    {
+                        "detail": f"Only PROCESSING payouts can be failed. "
+                        f"Current status: {payout.status}."
+                    },
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -524,9 +586,14 @@ class AdminPayoutFailView(APIView):
 
             payout.status = PayoutStatus.FAILED
             payout.failed_reason = reason
-            payout.save(update_fields=[
-                "status", "failed_reason", "updated_at",
-            ])
+            payout.save(
+                update_fields=[
+                    "status",
+                    "failed_reason",
+                    "updated_at",
+                ]
+            )
+            _notify_payout_status_change(payout, "FAILED", reason=reason)
 
         return Response(
             PayoutSerializer(payout, context={"request": request}).data,
