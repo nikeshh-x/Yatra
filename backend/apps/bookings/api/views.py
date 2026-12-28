@@ -1,4 +1,4 @@
-from rest_framework import generics, permissions, status,filters
+from rest_framework import generics, permissions, status, filters
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -11,17 +11,71 @@ from .serializers import (
     BookingListSerializer,
     BookingReadSerializer,
 )
+from django.db import transaction
+
+
+def _send_booking_created_notifications(booking):
+    from apps.notifications.services import send_notification
+    from apps.notifications.models import NotificationType
+
+    package_title = booking.package.title
+    booking_number = booking.booking_number
+    start_date = booking.start_date.isoformat()
+    people = booking.people
+    total_price = str(booking.total_price)
+
+    send_notification(
+        user=booking.tourist,
+        type=NotificationType.BOOKING_CREATED,
+        title=f"Booking recived - {package_title}",
+        body=(
+            f"We've recived your booking for {package_title} starting on {start_date}."
+            f"Complete payment to confirm your spot."
+            f"Total: Rs/{total_price} for {people}"
+            f"{'person' if people == 1 else 'people'}."
+        ),
+        data={
+            "booking_number": booking_number,
+            "package_title": package_title,
+            "start_date": start_date,
+            "people": people,
+            "total_price": total_price,
+            "url": f"/bookings/{booking_number}",
+        },
+    )
+
+    send_notification(
+        user=booking.vendor.user,
+        type=NotificationType.BOOKING_RECEIVED,
+        title=f"New booking - {package_title}",
+        body=(
+            f"{booking.tourist.full_name} has booked {package_title}. for {people} on {start_date}."
+            f"Awating payment confirmation - you'll be notified once payment succeeds."
+        ),
+        data={
+            "booking_number": booking_number,
+            "package_title": package_title,
+            "start_date": start_date,
+            "people": people,
+            "tourist_email": booking.tourist.email,
+            "url": f"/vendor/bookings/{booking_number}",
+        },
+    )
+
 
 def _own_bookings_queryset(user):
     return (
-        Booking.objects
-        .filter(tourist=user)
+        Booking.objects.filter(tourist=user)
         .select_related(
-            "tourist", "package", "vendor",
-            "package__zone", "package__vendor",
+            "tourist",
+            "package",
+            "vendor",
+            "package__zone",
+            "package__vendor",
         )
         .prefetch_related("package__images")
     )
+
 
 class BookingListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated, IsTourist]
@@ -40,11 +94,15 @@ class BookingListCreateView(generics.ListCreateAPIView):
             context={"request": request},
         )
         serializer.is_valid(raise_exception=True)
-        booking = serializer.save()
+
+        with transaction.atomic():
+            booking = serializer.save()
+            _send_booking_created_notifications(booking)
         return Response(
             BookingReadSerializer(booking, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
+
 
 class BookingDetailView(generics.RetrieveAPIView):
     serializer_class = BookingReadSerializer
@@ -72,8 +130,10 @@ class BookingCancelView(APIView):
 
         if booking.status in (BookingStatus.CANCELLED, BookingStatus.COMPLETED):
             return Response(
-                {"detail": f"Cannot cancel a booking with status "
-                           f"{booking.status}."},
+                {
+                    "detail": f"Cannot cancel a booking with status "
+                    f"{booking.status}."
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -86,8 +146,7 @@ class BookingCancelView(APIView):
         if reason:
             note_line = f"[CANCELLED] {reason}"
             booking.notes = (
-                f"{booking.notes}\n{note_line}".strip()
-                if booking.notes else note_line
+                f"{booking.notes}\n{note_line}".strip() if booking.notes else note_line
             )
         booking.save(update_fields=["status", "notes", "updated_at"])
 
@@ -102,11 +161,13 @@ def _vendor_bookings_queryset(user):
     if profile is None:
         return Booking.objects.none()
     return (
-        Booking.objects
-        .filter(vendor=profile)
+        Booking.objects.filter(vendor=profile)
         .select_related(
-            "tourist", "package", "vendor",
-            "package__zone", "package__vendor",
+            "tourist",
+            "package",
+            "vendor",
+            "package__zone",
+            "package__vendor",
         )
         .prefetch_related("package__images")
     )
@@ -171,7 +232,7 @@ class VendorBookingCompleteView(APIView):
             return Response(
                 {
                     "detail": f"Only CONFIRMED bookings can be marked as "
-                              f"COMPLETED. Current status: {booking.status}."
+                    f"COMPLETED. Current status: {booking.status}."
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -186,14 +247,13 @@ class VendorBookingCompleteView(APIView):
 
 
 def _admin_bookings_queryset():
-    return (
-        Booking.objects
-        .select_related(
-            "tourist", "package", "vendor",
-            "package__zone", "package__vendor",
-        )
-        .prefetch_related("package__images")
-    )
+    return Booking.objects.select_related(
+        "tourist",
+        "package",
+        "vendor",
+        "package__zone",
+        "package__vendor",
+    ).prefetch_related("package__images")
 
 
 class AdminBookingListView(generics.ListAPIView):
