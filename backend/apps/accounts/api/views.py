@@ -22,9 +22,26 @@ class RegisterView(generics.CreateAPIView):
     permission_classes = [permissions.AllowAny]
 
     def create(self, request, *args, **kwargs):
+        from django.db import transaction
+        from apps.notifications.services import send_notification
+        from apps.notifications.models import NotificationType
+
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+
+        with transaction.atomic():
+            user = serializer.save()
+            send_notification(
+                user=user,
+                type=NotificationType.WELCOME,
+                title="Welcome to Yatra!",
+                body=(
+                    f"Hi {user.first_name}, welcome to Yatra!"
+                    f"Start exploring treks, tours, hotels, and homestays across Nepal."
+                    f"Your journey begins now."
+                ),
+                data={"url": "/", "role": user.role},
+            )
 
         tokens = get_token_for_user(user)
         user_data = UserSerializer(user).data
