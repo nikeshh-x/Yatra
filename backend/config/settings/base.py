@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     "apps.payments",
     "apps.payouts",
     "apps.notifications",
+    "apps.chatbot",
     # Third-Party
     "rest_framework",
     "drf_spectacular",
@@ -219,3 +220,10 @@ CELERY_TASK_TIME_LIMIT = 5 * 60
 CELERY_TASK_SOFT_TIME_LIMIT = 4 * 60
 CELERY_RESULT_EXPIRES = 60 * 60 * 24
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+
+
+# OpenAI Configuration
+OPENAI_API_KEY = config("OPENAI_API_KEY", default="")
+OPENAI_MODEL = config("OPENAI_MODEL", default="gpt-4o-mini")
+OPENAI_MAX_TOKENS = config("OPENAI_MAX_TOKENS", default=1000, cast=int)
+OPENAI_TEMPERATURE = config("OPENAI_TEMPERATURE", default=0.7, cast=float)
