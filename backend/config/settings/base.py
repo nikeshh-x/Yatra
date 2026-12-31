@@ -222,8 +222,10 @@ CELERY_RESULT_EXPIRES = 60 * 60 * 24
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 
 
-# OpenAI Configuration
-OPENAI_API_KEY = config("OPENAI_API_KEY", default="")
-OPENAI_MODEL = config("OPENAI_MODEL", default="gpt-4o-mini")
-OPENAI_MAX_TOKENS = config("OPENAI_MAX_TOKENS", default=1000, cast=int)
-OPENAI_TEMPERATURE = config("OPENAI_TEMPERATURE", default=0.7, cast=float)
+# ─────────────────────────────────────────────────────────────
+# Gemini (chatbot)
+# ─────────────────────────────────────────────────────────────
+GEMINI_API_KEY = config("GEMINI_API_KEY", default="")
+GEMINI_MODEL = config("GEMINI_MODEL", default="gemini-3.5-flash-lite")
+GEMINI_MAX_TOKENS = config("GEMINI_MAX_TOKENS", default=800, cast=int)
+GEMINI_TEMPERATURE = config("GEMINI_TEMPERATURE", default=0.7, cast=float)
