@@ -24,6 +24,7 @@ urlpatterns = [
     path("api/bookings/", include("apps.bookings.api.urls")),
     path("api/payments/", include("apps.payments.api.urls")),
     path("api/notifications/", include("apps.notifications.api.urls")),
+    path("api/chat/", include("apps.chatbot.api.urls")),
     # -------------------------------------------------------------------------------------
     # API — admin-only
     # -------------------------------------------------------------------------------------

@@ -6,7 +6,7 @@ from django.conf import settings
 class ChatStatus(models.TextChoices):
     PENDING = "PENDING", "Pending"
     PROCESSING = "PROCESSING", "Processing"
-    SUCCESSS = "SUCCESSS", "Success"
+    SUCCESS = "SUCCESS", "Success"
     FAILED = "FAILED", "Failed"
 
 
@@ -53,7 +53,7 @@ class ChatMessage(models.Model):
 
     @property
     def is_success(self):
-        return self.status == ChatStatus.SUCCESSS
+        return self.status == ChatStatus.SUCCESS
 
     @property
     def is_failed(self):
@@ -63,3 +63,4 @@ class ChatMessage(models.Model):
     def is_processing(self):
         return self.status in (ChatStatus.PENDING, ChatStatus.PROCESSING)
     
+
