@@ -62,5 +62,3 @@ class ChatMessage(models.Model):
     @property
     def is_processing(self):
         return self.status in (ChatStatus.PENDING, ChatStatus.PROCESSING)
-    
-
